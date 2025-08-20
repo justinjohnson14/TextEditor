@@ -12,6 +12,9 @@
 /*** defines ***/
 #define CTRL_KEY(k) ((k) & 0x1f)
 #define KILO_VERSION "0.0.1"
+#define _DEFAULT_SOURCE
+#define _BSD_SOURCE
+#define _GNU_SOURCE
 
 enum editorKey
 {
@@ -91,7 +94,8 @@ void enableRawMode()
 	if(tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) == -1) die("tcsetattr");
 }
 
-//Read key pressed and decide what type of command to send to caller
+//Read key combo pressed and decide what type of action to pass back to caller
+//This seems to determine the keymap other function seems to determine logic.
 int editorReadKey()
 {
 	int nread;
@@ -155,14 +159,16 @@ int editorReadKey()
 	}
 }
 
-
+// Calculates cursor position and saves it in arguments.
 int getCursorPosition(int *rows, int *cols)
 {
 	char buf[32];
 	unsigned int i=0;
-
+	
+	//n command (device status report) argument 6(cursor position) queries the current cursor position
 	if(write(STDOUT_FILENO, "\x1b[6n", 4) != 4) return -1;
-
+	
+	//Read the response of last command from stdin, the response will be an escape sequence
 	while(i<sizeof(buf)-1)
 	{
 		if(read(STDIN_FILENO, &buf[i],1) != 1) break;
@@ -170,7 +176,8 @@ int getCursorPosition(int *rows, int *cols)
 		i++;
 	}
 	buf[i] = '\0';
-
+	
+	//Checking for correct format of output
 	if(buf[0] != '\x1b' || buf[1] != '[') return -1;
 	if(sscanf(&buf[2], "%d;%d", rows, cols) != 2) return -1;
 
@@ -245,6 +252,11 @@ void abFree(struct abuf *ab)
 }
 
 /*** output ***/
+
+/* editorDrawRows():
+ * This function handles changes to the output buffer strictly related to the specific program function.
+ * I beleive you enter this function assuming that the buffer is a blank slate and dont need to worry about any overhead meta data.
+ */
 void editorDrawRows(struct abuf *ab)
 {
 	int y;
@@ -282,20 +294,34 @@ void editorDrawRows(struct abuf *ab)
 	}
 }
 
+/* editorRefreshScreen():
+ *  handles adding structure and metadata to output buffer before editorDrawRows is called.
+ *  This function handles the preping the output buffer for a clean terminal and editorDrawRows
+ *  handles proper formating for the application specific needs.
+ *  To make the template i think i would keep this function with minimal changes but alter editorDrawRows significantly or make it blank 
+ *  for the purpose of a template.
+ */
 void editorRefreshScreen()
 {
+	/* Instead of writing something to the screen everytime with write call,
+	 * We append to a buffer then call write at the end of this function to write all screen changes at once.
+	 * \x1b[ - When writing escape sequence to the terminal it will always start with '\x1b' followed by a '[' (2 bytes).
+	 * ?25l - Hides the cursor.
+	 * 2J - Clears entire screen.
+	 * H - Cursor position command, used to position the cursor at 1,1.
+	 */
+	
 	struct abuf ab = ABUF_INIT;
 
-	//Code for hiding the cursor
 	abAppend(&ab, "\x1b[?25l", 6);
-
-	//Repositions cursor at top left corner 
 	abAppend(&ab, "\x1b[H", 3);
 
-
+	
 	editorDrawRows(&ab);
 
 	char buf[32];
+	
+	//Setting cursor position to current stored cursor position
 	snprintf(buf, sizeof(buf), "\x1b[%d;%dH", E.cy + 1, E.cx+1);
 	abAppend(&ab, buf, strlen(buf));
 

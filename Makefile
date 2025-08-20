@@ -1,9 +1,8 @@
 kilo: kilo.c
-	mkdir -p ./build
-	$(CC) kilo.c -o ./build/kilo -Wall -Wextra -pedantic -std=c99
+	$(CC) kilo.c -o kilo -Wall -Wextra -pedantic -std=gnu99
 
 run: kilo
-	./build/kilo
+	./kilo
 
 clean: 
-	rm ./build/kilo
+	rm ./kilo
